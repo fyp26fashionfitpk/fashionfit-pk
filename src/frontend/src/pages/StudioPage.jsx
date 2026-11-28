@@ -1,3 +1,4 @@
+import { runGpuJob } from '../lib/gpuJobClient.js'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   ArrowLeft,
@@ -167,7 +168,7 @@ export default function StudioPage({
   // No deadlock: worker can be cold (files_verified=true, model_loaded=false) and lazy-load on first run
   const isGpuReachable = health?.mode === 'colab_gpu_live' && Boolean(health?.gpu_accessible)
   const isGpuAuthenticated = !health?.auth_required || Boolean(health?.authenticated)
-  const isGpuAccepting = isGpuReachable && Boolean(health?.files_verified) && Boolean(health?.queue_accepting)
+  const isGpuAccepting = isGpuReachable && Boolean(health?.files_verified) && Boolean(health?.job_api || health?.queue_accepting)
   const isGpuConnected = isGpuAccepting && isGpuAuthenticated
   const geminiEnabled = Boolean(geminiStatus?.enabled)
 
@@ -429,7 +430,7 @@ export default function StudioPage({
 
     await orchestratorRef.current.submit({
       snapshot,
-      executor: async ({ signal, markProcessing }) => {
+      executor: async ({ signal, markProcessing, runId }) => {
         let personToSend = personFile || (await urlToFile(personPreview, 'person.jpg'))
         let garmentToSend = garmentFile || (await urlToFile(garmentPreview, 'garment.jpg'))
 
@@ -453,17 +454,10 @@ export default function StudioPage({
         fd.append('seed', String(snapshot.seed))
 
         markProcessing()
-        const res = await fetch(directEndpoint('/vton'), {
-          method: 'POST',
-          headers: buildAuthHeaders(),
-          body: fd,
-          signal,
+        const data = await runGpuJob({
+          submitUrl: directEndpoint('/jobs/vton'), headers: buildAuthHeaders(), body: fd, signal,
+          onStatus: ({ message }) => setReqState(prev => prev.activeRunId === runId ? { ...prev, jobMessage: message } : prev),
         })
-        const data = await res.json()
-        if (!res.ok) {
-          const detail = typeof data.detail === 'object' ? data.detail?.message : data.detail
-          throw new Error(detail || `GPU inference failed (HTTP ${res.status}).`)
-        }
         return data
       },
     })
@@ -544,17 +538,7 @@ export default function StudioPage({
       const fd = new FormData()
       fd.append('image', segFile)
       fd.append('seg_variant', segVariant)
-      const res = await fetch(directEndpoint('/segment'), {
-        method: 'POST',
-        headers: buildAuthHeaders(),
-        body: fd,
-        signal: controller.signal,
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        const detail = typeof data.detail === 'object' ? data.detail?.message : data.detail
-        throw new Error(detail || 'Extraction failed.')
-      }
+      const data = await runGpuJob({submitUrl: directEndpoint('/jobs/segment'), headers: buildAuthHeaders(), body: fd, signal: controller.signal})
       if (!mountedRef.current || segRunIdRef.current !== segRunId) return
       setSegResult(data)
     } catch (err) {
@@ -633,7 +617,7 @@ export default function StudioPage({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                 <span>
                   <strong className="text-slate-800">V4 GPU Worker (Interactive Colab / Authenticated GPU): </strong>
-                  {colabStatusMsg || 'Paste the HTTPS URL and Bearer token from 06_Live_GPU_Server.ipynb.'}
+                  {colabStatusMsg || 'Paste the HTTPS URL and Bearer token from FashionFit_PK_Live_Connector_v4_4_2026-11-29.ipynb.'}
                 </span>
                 <span className="text-[11px] text-slate-500">
                   Gemini optional provider: <strong>{geminiEnabled ? 'Enabled' : 'Disabled (Core is $0 open pipeline)'}</strong>

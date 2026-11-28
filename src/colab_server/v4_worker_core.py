@@ -45,7 +45,7 @@ def safe_extract_zip(zip_path: Path, dest_dir: Path) -> list[str]:
     return extracted
 
 import numpy as np
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Request, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageOps
 
@@ -317,7 +317,7 @@ def create_worker_app(
                 cleanup_gpu_fn()
             raise
 
-    async def _submit_bounded(fn: Callable[..., dict[str, Any]], *args: Any) -> dict[str, Any]:
+    def _submit_future(fn: Callable[..., dict[str, Any]], *args: Any) -> tuple[Future, dict, Any]:
         """Submit task with strict slot ownership: capacity freed ONLY on completion or pre-start cancel."""
         nonlocal queued_count, running_count, timed_out_waiters, total_completed, total_failed
 
@@ -356,15 +356,29 @@ def create_worker_app(
                     if abandoned:
                         timed_out_waiters = max(0, timed_out_waiters - 1)
 
-        fut: Future[dict[str, Any]] = executor.submit(_wrapped)
+        try:
+            fut = executor.submit(_wrapped)
+        except Exception:
+            with state_lock:
+                queued_count = max(0, queued_count - 1)
+            raise
+        def release_cancelled(done):
+            nonlocal queued_count
+            if done.cancelled():
+                with state_lock:
+                    queued_count = max(0, queued_count - 1)
+        fut.add_done_callback(release_cancelled)
+        return fut, job_state, job_lock
+
+    async def _submit_bounded(fn, *args):
+        nonlocal timed_out_waiters
+        fut, job_state, job_lock = _submit_future(fn, *args)
         afut = asyncio.wrap_future(fut)
         try:
             return await asyncio.wait_for(asyncio.shield(afut), timeout=inference_timeout_s)
         except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
             cancelled_before_start = fut.cancel()
             if cancelled_before_start:
-                with state_lock:
-                    queued_count = max(0, queued_count - 1)
                 if isinstance(exc, asyncio.TimeoutError):
                     raise HTTPException(
                         status_code=504,
@@ -399,7 +413,8 @@ def create_worker_app(
             resident_keys = set(loaded_cache.keys())
         any_ready = bool(resident_keys) and any(v == "ready" for v in states_copy.values())
         return {
-            "schema_version": "v4.2",
+            "schema_version": "v4.4",
+            "job_api": True,
             "status": "ok",
             "mode": "colab_gpu_live",
             "process_alive": True,
@@ -531,8 +546,10 @@ def create_worker_app(
                 raise _WorkerOOMError("GPU out of memory during try-on; caches evicted and states reset.") from exc
             raise
 
+    @app.post("/jobs/segment", status_code=202)
     @app.post("/segment")
     async def segment(
+        request: Request,
         image: UploadFile = File(...),
         seg_variant: str = Form("adapted"),
         authorization: str = Header(default=""),
@@ -542,6 +559,8 @@ def create_worker_app(
             raise HTTPException(status_code=400, detail=f"Unsupported seg_variant '{seg_variant}'.")
         im = await decode_clean_upload(image, max_bytes=max_bytes, max_pixels=max_pixels)
         try:
+            if request.url.path.startswith("/jobs/"):
+                return _create_job("segment", _run_segment_sync, (im, seg_variant))
             return await _submit_bounded(_run_segment_sync, im, seg_variant)
         except HTTPException:
             raise
@@ -550,8 +569,10 @@ def create_worker_app(
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Segmentation failed: {exc}") from exc
 
+    @app.post("/jobs/vton", status_code=202)
     @app.post("/vton")
     async def vton(
+        request: Request,
         person_image: UploadFile = File(...),
         garment_image: UploadFile = File(...),
         model_id: str = Form("catvton"),
@@ -573,6 +594,8 @@ def create_worker_app(
         person = await decode_clean_upload(person_image, max_bytes=max_bytes, max_pixels=max_pixels)
         garment = await decode_clean_upload(garment_image, max_bytes=max_bytes, max_pixels=max_pixels)
         try:
+            if request.url.path.startswith("/jobs/"):
+                return _create_job("vton", _run_vton_sync, (person, garment, model_id, category, tryon_mode, garment_photo_type, person_age_group, seed))
             return await _submit_bounded(
                 _run_vton_sync,
                 person,
@@ -590,5 +613,58 @@ def create_worker_app(
             raise HTTPException(status_code=503, detail={"code": "GPU_OOM_RECOVERED", "message": str(exc)}) from exc
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"VTON inference failed: {exc}") from exc
+
+    # Memory-only receipts: active jobs retain ownership; completed results expire.
+    jobs = {}
+    jobs_lock = threading.RLock()
+
+    def _prune_jobs():
+        now = time.monotonic()
+        finished = sorted(((k, v) for k, v in jobs.items() if v['future'].done()), key=lambda kv: kv[1]['created'])
+        for i, (key, record) in enumerate(finished):
+            if now - record['created'] > 3600 or i < len(finished) - 4:
+                jobs.pop(key, None)
+
+    def _create_job(kind, fn, args):
+        digest = hashlib.sha256(kind.encode())
+        for value in args:
+            if isinstance(value, Image.Image):
+                digest.update(repr((value.mode, value.size)).encode())
+                digest.update(value.tobytes())
+            else:
+                digest.update(repr(value).encode() + b'\0')
+        key = digest.hexdigest()
+        with jobs_lock:
+            _prune_jobs()
+            if key in jobs:
+                record = jobs[key]
+                reused = True
+            else:
+                future, _, _ = _submit_future(fn, *args)
+                record = {'id': secrets.token_urlsafe(24), 'future': future, 'created': time.monotonic()}
+                jobs[key] = record
+                reused = False
+            f = record['future']
+            status = 'completed' if f.done() and f.exception() is None else ('failed' if f.done() else ('running' if f.running() else 'queued'))
+            return {'job_id': record['id'], 'status': status, 'reused': reused, 'poll_after_ms': 2000}
+
+    @app.get('/jobs/{job_id}')
+    def get_job(job_id: str, authorization: str = Header(default='')):
+        _authenticate(authorization)
+        with jobs_lock:
+            _prune_jobs()
+            record = next((v for v in jobs.values() if v['id'] == job_id), None)
+            if record is None:
+                raise HTTPException(404, 'Job not found: worker restarted or result expired.')
+            f = record['future']
+            payload = {'job_id': job_id, 'elapsed_seconds': round(time.monotonic()-record['created'], 1)}
+            if f.done():
+                try:
+                    payload.update(status='completed', result=f.result())
+                except Exception as exc:
+                    payload.update(status='failed', error={'code': 'GPU_JOB_FAILED', 'message': 'GPU job failed. Check the Colab worker log before retrying.'})
+            else:
+                payload['status'] = 'running' if f.running() else 'queued'
+            return payload
 
     return app

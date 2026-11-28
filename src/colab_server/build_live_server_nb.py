@@ -342,5 +342,11 @@ print('REAL GPU INFERENCE SMOKE PASSED! Evidence saved to:', SMOKE_OUT)
     "nbformat_minor": 5,
 }
 
+# Run All starts only the connector; expensive diagnostics are explicit opt-in.
+smoke = ''.join(nb['cells'][-1]['source'])
+nb['cells'][-1] = code('def run_optional_smoke():\n' + '\n'.join('    '+line for line in smoke.splitlines()) + '\n\nprint("CONNECTOR READY. No test generations were queued. Connect the website using the URL and token printed above.")\nprint("Optional diagnostics only: run_optional_smoke()")')
+nb['cells'][0] = md("# FashionFit-PK Live Connector v4.4 — 29 November 2026\nSelect a T4 GPU, then Run all. Connect the website using the printed URL and session token. Jobs return a receipt immediately and the website polls until complete. Identical retries recover the same job. Run all does not queue diagnostic generations. Keep Colab connected while using the website.")
 OUT_NB.write_text(json.dumps(nb, indent=2), encoding="utf-8")
+versioned = HERE / 'FashionFit_PK_Live_Connector_v4_4_2026-11-29.ipynb'
+versioned.write_text(json.dumps(nb, indent=2), encoding='utf-8')
 print(f"Wrote {OUT_NB} (worker_core_sha256={core_sha256}, code_zip={CODE_ZIP_NAME})")

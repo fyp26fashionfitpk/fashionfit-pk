@@ -128,6 +128,7 @@ export default function App() {
           model_loaded: Boolean(data.model_loaded),
           model_states: data.model_states || {},
           queue_accepting: Boolean(data.queue_accepting),
+          job_api: Boolean(data.job_api),
           queue_depth: Number(data.queue_depth || 0),
           auth_required: Boolean(data.auth_required),
           authenticated,
