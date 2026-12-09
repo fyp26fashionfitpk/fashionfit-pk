@@ -187,6 +187,7 @@ test('Combination capability validation rejects invalid category/mode/model comb
   assert.ok(validateCapabilitySelection({ ...VALID_ADULT, category: 'wedding_lehenga', tryon_mode: 'upper_body' }))
   assert.ok(validateCapabilitySelection({ ...VALID_ADULT, model_id: 'catvton', garment_photo_type: 'model' }))
   assert.ok(validateCapabilitySelection({ ...VALID_ADULT, category: 'girl_child', person_age_group: 'adult' }))
+  assert.ok(validateCapabilitySelection({ ...VALID_ADULT, category: 'wedding_lehenga', tryon_mode: 'flared_lehenga', person_age_group: 'child' }))
   assert.equal(validateCapabilitySelection(VALID_ADULT), null)
   assert.equal(validateCapabilitySelection(VALID_CHILD), null)
 })

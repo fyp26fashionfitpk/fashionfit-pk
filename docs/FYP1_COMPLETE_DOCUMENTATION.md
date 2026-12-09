@@ -64,3 +64,6 @@ See TEST_CASES.md and the current test receipt for automated checks. A CPU test 
 Execute live smoke tests; inspect the native FASHN masking comparison; complete adult separate lehenga/choli evaluation with suitable references and reviewed components; reconcile human clarifications; complete student manual test review and university access checks. Production scalability, persistent job orchestration, broader held-out confirmation and potential 3D try-on are future work. 3D feasibility/novelty for Pakistani attire has not been established here.
 
 Legacy SD1.5-inpainting LoRA numbers are quarantined and do not establish CatVTON adaptation. Archived documents in legacy_unverified preserve history, not current validated claims.
+# Historical documentation snapshot
+
+For the current report and product decision, use [FYP I report, 1 December 2026](FYP1_REPORT_2026-12-01.md) and [current runbook](PRODUCT_RUNBOOK_2026-12-01.md). This older text remains for traceability; its pending statuses are not the current release record.

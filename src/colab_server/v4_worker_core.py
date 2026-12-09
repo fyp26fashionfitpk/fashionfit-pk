@@ -18,6 +18,9 @@ import base64
 import gc
 import hashlib
 import io
+import json
+import re
+import importlib.metadata
 import secrets
 import threading
 import time
@@ -47,6 +50,7 @@ def safe_extract_zip(zip_path: Path, dest_dir: Path) -> list[str]:
 import numpy as np
 from fastapi import Request, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from PIL import Image, ImageOps
 
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024
@@ -87,6 +91,8 @@ def validate_capability_combination(
             status_code=400,
             detail="wedding_lehenga requires tryon_mode='flared_lehenga'; refusing silent downgrade to upper_body.",
         )
+    if category == "wedding_lehenga" and person_age_group != "adult":
+        raise HTTPException(status_code=400, detail="Wedding Lehenga currently supports adult recipients. Use kids or cross-age kurta/outfit mode for a child target.")
     if category == "adult_upper":
         if tryon_mode != "upper_body":
             raise HTTPException(status_code=400, detail="adult_upper requires tryon_mode='upper_body'.")
@@ -201,6 +207,8 @@ async def decode_clean_upload(
         im = Image.open(io.BytesIO(data))
         if im.format not in {"JPEG", "PNG", "WEBP"}:
             raise HTTPException(status_code=400, detail=f"Unsupported image format '{im.format}'. Use JPG, PNG, or WebP.")
+        if getattr(im, "is_animated", False):
+            raise HTTPException(status_code=400, detail="Upload a single still image. Animated images are unsupported.")
         im.verify()
         im = Image.open(io.BytesIO(data))
         if im.width * im.height > max_pixels:
@@ -224,6 +232,7 @@ def create_worker_app(
     mask_builder: Callable[[np.ndarray, str], np.ndarray],
     overlay_builder: Callable[[Image.Image, np.ndarray], Image.Image],
     cleanup_gpu_fn: Callable[[], None] | None = None,
+    evidence_dir: Path | None = None,
     max_queue: int = 2,
     inference_timeout_s: float = 480.0,
     max_bytes: int = DEFAULT_MAX_BYTES,
@@ -239,7 +248,8 @@ def create_worker_app(
             f"missing {checkpoint_provenance.get('missing_required')}"
         )
 
-    app = FastAPI(title="FashionFit-PK V4 GPU Worker", version="4.2.0")
+    app = FastAPI(title="FashionFit-PK V4 GPU Worker", version="4.5.1")
+    worker_code_sha256 = sha256_file(Path(__file__))
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -414,6 +424,8 @@ def create_worker_app(
         any_ready = bool(resident_keys) and any(v == "ready" for v in states_copy.values())
         return {
             "schema_version": "v4.4",
+            "worker_build": "4.5.1",
+            "worker_core_sha256": worker_code_sha256,
             "job_api": True,
             "status": "ok",
             "mode": "colab_gpu_live",
@@ -476,6 +488,61 @@ def create_worker_app(
                 raise _WorkerOOMError("GPU out of memory during segmentation; caches evicted and states reset.") from exc
             raise
 
+    def _archive_run(person, garment, mask, result, payload, adapter):
+        if evidence_dir is None:
+            return
+        run_id = secrets.token_hex(16)
+        folder = Path(evidence_dir) / run_id
+        folder.mkdir(parents=True, exist_ok=False)
+        person.save(folder / 'person_input.png')
+        garment.save(folder / 'garment_input.png')
+        result['image'].convert('RGB').save(folder / 'output.png')
+        if mask is not None:
+            mask.save(folder / 'target_edit_mask.png')
+        for key in ('preprocessed_person', 'preprocessed_mask'):
+            if result.get(key) is not None:
+                result[key].save(folder / (key + '.png'))
+        versions = {}
+        for package in ('torch', 'diffusers', 'transformers', 'fashn-vton'):
+            try: versions[package] = importlib.metadata.version(package)
+            except importlib.metadata.PackageNotFoundError: pass
+        manifest = {
+            'schema_version': 'live-evidence-v1', 'run_id': run_id,
+            'worker_build': '4.5.1', 'worker_core_sha256': worker_code_sha256,
+            'created_unix': time.time(), 'gpu': gpu_name_fn(),
+            'settings': {k:v for k,v in payload.items() if 'image' not in k},
+            'versions': versions,
+            'model_weights_revision': getattr(adapter, 'HF_REVISION', None),
+            'model_code_revision': getattr(adapter, 'CODE_REVISION', getattr(adapter, 'COMMIT_SHA', None)),
+            'inference_dtype': str(getattr(getattr(adapter, 'pipeline', None), 'inference_dtype',
+                getattr(getattr(getattr(adapter, 'pipe', None), 'unet', None), 'dtype', 'not_reported'))),
+            'files': {p.name: sha256_file(p) for p in folder.glob('*.png')},
+            'note': 'Decoded input pixels actually passed to the adapter. Edit mask exists only for CatVTON. No physical-fit or universal-fidelity claim.'
+        }
+        temp = folder / 'manifest.tmp'
+        temp.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+        temp.replace(folder / 'manifest.json')
+        # Generated bundle contains only this run's named images and manifest.
+        bundle = folder / 'evidence.zip'
+        if not bundle.is_file():
+            with zipfile.ZipFile(folder / 'evidence.tmp.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+                for p in sorted(folder.iterdir()):
+                    if p.name == 'manifest.json' or p.suffix == '.png': z.write(p, p.name)
+            (folder / 'evidence.tmp.zip').replace(bundle)
+        payload.update(evidence_id=run_id, evidence_download_path='/evidence/' + run_id)
+
+    @app.get('/evidence/{run_id}')
+    def download_evidence(run_id: str, authorization: str = Header(default='')):
+        _authenticate(authorization)
+        if evidence_dir is None or re.fullmatch(r'[a-f0-9]{32}', run_id) is None:
+            raise HTTPException(404, 'Evidence unavailable.')
+        folder = Path(evidence_dir) / run_id
+        if not (folder / 'manifest.json').is_file():
+            raise HTTPException(404, 'Evidence unavailable.')
+        bundle = folder / 'evidence.zip'
+        if not bundle.is_file(): raise HTTPException(404, 'Evidence bundle is not ready.')
+        return FileResponse(bundle, media_type='application/zip', filename='FashionFit_' + run_id + '_evidence.zip')
+
     def _run_vton_sync(
         person: Image.Image,
         garment: Image.Image,
@@ -508,15 +575,18 @@ def create_worker_app(
 
             t0 = time.perf_counter()
             if model_id == "catvton":
-                res = adapter.run_tryon(person, garment, mask_img, seed=seed)
+                effective_settings = {'num_inference_steps': 30, 'guidance_scale': 2.5, 'seed': seed}
+                res = adapter.run_tryon(person, garment, mask_img, **effective_settings)
             else:
                 fashn_cat = "tops" if tryon_mode == "upper_body" else "one-pieces"
+                effective_settings = {'category': fashn_cat, 'garment_photo_type': garment_photo_type,
+                    'seed': seed, 'segmentation_free': True, 'num_timesteps': 30, 'guidance_scale': 1.5}
                 res = adapter.run_tryon(
-                    person, garment, category=fashn_cat, garment_photo_type=garment_photo_type, seed=seed
+                    person, garment, **effective_settings
                 )
             infer_s = round(time.perf_counter() - t0, 3)
 
-            return {
+            payload = {
                 "status": "ok",
                 "engine": "colab_gpu_live",
                 "model_id": model_id,
@@ -529,6 +599,7 @@ def create_worker_app(
                 "garment_photo_type": garment_photo_type,
                 "person_age_group": person_age_group,
                 "seed": seed,
+                "effective_inference_settings": effective_settings,
                 "load_seconds": round(total_load_s, 3),
                 "inference_seconds": infer_s,
                 "seconds": round(total_load_s + infer_s, 3),
@@ -540,6 +611,14 @@ def create_worker_app(
                     "Recipient dupatta exclusion is fixed in CatVTON masks; donor dupatta transfer is not modeled.",
                 ],
             }
+            try:
+                _archive_run(person, garment, mask_img, res, payload, adapter)
+            except Exception as archive_error:
+                # Return the actual generation even if Drive storage fails; record failure.
+                payload['evidence_status'] = 'save_failed'
+                payload['warnings'].append('Run evidence could not be saved; inspect the Colab worker log.')
+                print('Evidence archive failed:', type(archive_error).__name__, flush=True)
+            return payload
         except Exception as exc:
             if isinstance(exc, MemoryError) or "out of memory" in str(exc).lower():
                 _evict_all_models_on_worker_thread("recovered_after_oom")

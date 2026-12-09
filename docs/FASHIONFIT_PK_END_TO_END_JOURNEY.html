@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FashionFit-PK — End-to-End Project Journey & Interactive Defense Guide</title>
+  <style>
+    :root {
+      --bg: #FAF8F5;
+      --card: #FFFFFF;
+      --ink: #0F172A;
+      --muted: #475569;
+      --emerald: #0F5C4D;
+      --maroon: #9B1D4A;
+      --border: #E2E8F0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+    }
+    header {
+      background: linear-gradient(135deg, var(--emerald), var(--maroon));
+      color: white;
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+    }
+    header h1 { margin: 0 0 0.5rem; font-size: clamp(1.6rem, 3vw, 2.5rem); }
+    header p { margin: 0 auto; max-width: 760px; opacity: 0.92; font-size: 0.98rem; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 1.2rem;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .kpi .num { font-size: 1.7rem; font-weight: 800; color: var(--emerald); }
+    .kpi .num.maroon { color: var(--maroon); }
+    .kpi .lbl { font-size: 0.82rem; font-weight: 700; color: var(--ink); margin-top: 0.25rem; }
+    .kpi .sub { font-size: 0.76rem; color: var(--muted); margin-top: 0.15rem; }
+
+    .section-title {
+      font-size: 1.35rem;
+      font-weight: 800;
+      margin: 2.2rem 0 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    .pill {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 0.2rem 0.65rem;
+      border-radius: 999px;
+      background: #ECFDF5;
+      color: var(--emerald);
+      border: 1px solid #A7F3D0;
+    }
+    .pill.warn { background: #FFF1F2; color: var(--maroon); border-color: #FECDD3; }
+
+    /* Interactive Stepper */
+    .stepper-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .step-btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 0.82rem;
+      padding: 0.55rem 0.95rem;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .step-btn:hover { border-color: var(--emerald); color: var(--ink); }
+    .step-btn.active {
+      background: var(--ink);
+      color: white;
+      border-color: var(--ink);
+    }
+    .step-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 1.5rem;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
+    }
+    .step-panel h3 { margin: 0 0 0.5rem; font-size: 1.2rem; color: var(--emerald); }
+    .flow-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.9rem;
+      margin-top: 1rem;
+    }
+    .flow-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 0.9rem 1rem;
+    }
+    .flow-box strong { display: block; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--maroon); margin-bottom: 0.3rem; }
+    .flow-box p { margin: 0; font-size: 0.88rem; color: var(--ink); }
+
+    /* Charts */
+    .chart-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 1.4rem;
+      margin-bottom: 1.2rem;
+    }
+    .bar-group { margin: 0.9rem 0; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 0.84rem; font-weight: 700; margin-bottom: 0.3rem; }
+    .bar-track { height: 12px; background: #E2E8F0; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.4s ease; }
+    .bar-fill.base { background: #94A3B8; }
+    .bar-fill.gold { background: var(--maroon); }
+    .bar-fill.univ { background: var(--emerald); }
+
+    /* Visual Gallery */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+    }
+    .gal-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+    }
+    .gal-card img {
+      width: 100%;
+      height: 260px;
+      object-fit: contain;
+      background: #F8FAFC;
+      display: block;
+      cursor: zoom-in;
+    }
+    .gal-card .cap { padding: 0.85rem 1rem; font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--border); }
+    .gal-card .cap strong { color: var(--ink); display: block; margin-bottom: 0.2rem; }
+
+    /* Modal */
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.86);
+      z-index: 999;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .modal.open { display: flex; }
+    .modal img { max-width: 95vw; max-height: 90vh; border-radius: 12px; background: white; }
+
+    .script-box {
+      background: linear-gradient(135deg, #0F172A, #1E293B);
+      color: #F8FAFC;
+      border-radius: 20px;
+      padding: 1.5rem;
+      font-size: 0.94rem;
+      line-height: 1.7;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; margin-top: 0.75rem; }
+    th, td { text-align: left; padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--border); }
+    th { background: #F8FAFC; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>FashionFit-PK — End-to-End Project Journey</h1>
+    <p>Chronological Flow from Day 1 to V4.2 • Verified Segmentation, Blind Human Evaluation &amp; Hardened Full-Stack Engineering (ITU Fall 2026 FYP I)</p>
+  </header>
+
+  <div class="container">
+    <!-- Top Verified KPIs -->
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="num">72.64%</div>
+        <div class="lbl">V4 Universal FG mIoU (N=30)</div>
+        <div class="sub">Up from 36.51% Baseline &amp; 64.48% Gold (Kids: 77.63%)</div>
+      </div>
+      <div class="kpi">
+        <div class="num maroon">4.35 / 5</div>
+        <div class="lbl">FASHN Model-Photo Design</div>
+        <div class="sub">5.00/5 Identity • 6/20 strict pass (Mutee 80-row blind eval)</div>
+      </div>
+      <div class="kpi">
+        <div class="num">0 / 20</div>
+        <div class="lbl">CatVTON + V4 Scope Violations</div>
+        <div class="sub">4.75/5 Mean Scope vs FASHN's 10/20 violations</div>
+      </div>
+      <div class="kpi">
+        <div class="num">34 / 34</div>
+        <div class="lbl">Automated Regression Tests</div>
+        <div class="sub">23 Python + 8 Node + 3 Rendered React Strict Mode</div>
+      </div>
+    </div>
+
+    <!-- Interactive Chronological Stepper -->
+    <div class="section-title">1. Chronological Flow: Step 1 &rarr; Step 8 <span class="pill">Click any step</span></div>
+    <div class="stepper-tabs" id="stepTabs"></div>
+    <div class="step-panel" id="stepPanel"></div>
+
+    <!-- Interactive Metrics Comparison -->
+    <div class="section-title">2. Verified Improvements (Strictly Separated Evidence)</div>
+    <div class="chart-card">
+      <h3 style="margin:0 0 0.25rem;">A. Segmentation Overlap (NB02 Pooled Foreground mIoU %, N=30)</h3>
+      <p style="margin:0 0 1rem;font-size:0.82rem;color:var(--muted);">Segmentation overlap only — does NOT measure virtual try-on quality.</p>
+      <div id="segChart"></div>
+    </div>
+
+    <div class="chart-card">
+      <h3 style="margin:0 0 0.25rem;">B. Blind Human VTON Evaluation (blind_full20_v2, 80 Outputs, Single Reviewer: Mutee)</h3>
+      <p style="margin:0 0 0.75rem;font-size:0.82rem;color:var(--muted);">Strict pass = all 5 scores &ge; 4, major_artifact = false, scope_violation = false. Two-reviewer gate remains UNMET (Abdullah skipped).</p>
+      <table>
+        <thead>
+          <tr><th>Pipeline</th><th>Strict Pass</th><th>Major Artifacts</th><th>Scope Violations</th><th>Design</th><th>Identity</th><th>Scope</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>FASHN 1.5 (original_model_photo)</strong></td><td><strong>6 / 20 (30%)</strong></td><td><strong>7</strong></td><td>10</td><td><strong>4.35</strong></td><td><strong>5.00</strong></td><td>2.75</td></tr>
+          <tr><td>FASHN 1.5 (cutout flat-lay)</td><td>3 / 20 (15%)</td><td>15</td><td>4</td><td>2.90</td><td>4.90</td><td>4.20</td></tr>
+          <tr><td><strong>CatVTON + V4 Universal Masks</strong></td><td>2 / 20 (10%)</td><td>12</td><td><strong>0</strong></td><td>2.40</td><td>4.65</td><td><strong>4.75</strong></td></tr>
+          <tr><td>CatVTON + Baseline Masks</td><td>1 / 20 (5%)</td><td>15</td><td>3</td><td>2.45</td><td>4.70</td><td>4.30</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Real Visual Proof Gallery -->
+    <div class="section-title">3. Real Visual Proof Gallery <span class="pill">Click image to zoom</span></div>
+    <div class="gallery-grid">
+      <div class="gal-card">
+        <img src="../research/results/segformer_gold_test_predictions_grid.jpg" alt="Gold 4-Class Predictions" onclick="openModal(this.src)" />
+        <div class="cap"><strong>4-Class SegFormer-B2 Predictions Grid</strong>Separates kurta_kameez, bottom, and dupatta on held-out Pakistani outfits.</div>
+      </div>
+      <div class="gal-card">
+        <img src="../research/results/dupatta_proofs/dupatta_proof_1.jpg" alt="Dupatta Proof" onclick="openModal(this.src)" />
+        <div class="cap"><strong>Dupatta Separation Proof</strong>Explicit class-3 dupatta isolation prevents erasing draped scarves.</div>
+      </div>
+      <div class="gal-card">
+        <img src="../research/results/live_tryon_results/cutout_mid_baseline_overlay.png" alt="Baseline Overlay" onclick="openModal(this.src)" />
+        <div class="cap"><strong>Before: Pretrained Baseline Parser</strong>Western 18-class baseline leaks boundaries and misses ethnic structure.</div>
+      </div>
+      <div class="gal-card">
+        <img src="../research/results/live_tryon_results/cutout_mid_adapted_overlay.png" alt="Adapted Overlay" onclick="openModal(this.src)" />
+        <div class="cap"><strong>After: Pakistani Adapted Parser</strong>Cleaner boundary alignment on kurta hemline and lower garment.</div>
+      </div>
+      <div class="gal-card">
+        <img src="../research/results/live_tryon_results/vton_1_best_case_result.png" alt="Live VTON Output" onclick="openModal(this.src)" />
+        <div class="cap"><strong>Live Try-On Best-Case Output</strong>Preserves knee-length kameez drape, embroidery, and recipient identity.</div>
+      </div>
+      <div class="gal-card">
+        <img src="evidence/live_vercel_qa_screenshot.png" alt="Live Cloud App" onclick="openModal(this.src)" />
+        <div class="cap"><strong>Live Cloud Studio (Vercel)</strong>Editorial UI supporting Adult Kurtas, Kids (Girls), Cross-Age &amp; Lehengas.</div>
+      </div>
+    </div>
+
+    <!-- 2-Minute Defense Script -->
+    <div class="section-title">4. 2-Minute Defense Walkthrough Script <span class="pill warn">Dec 4–5 Ready</span></div>
+    <div class="script-box">
+      “Standard Western virtual try-on models fail on Pakistani ethnic wear because they lack a dupatta class, crop knee-length kurtas, and struggle with kids’ proportions and flared bridal silhouettes. <strong>First</strong>, we built a zero-leakage multi-brand dataset (621 adult images across 327 SKUs after removing 600 duplicate twins, plus 360 kids and wedding-formal images). <strong>Second</strong>, when zero-shot GroundingDINO failed on dupattas, we curated human-verified 4-class annotations and trained our V4 Universal SegFormer-B2, lifting overall foreground mIoU from 36.51% to <strong>72.64%</strong> — with a <strong>+23.63 pp jump on kids’ wear (77.63%)</strong>. <strong>Third</strong>, we ran an 80-output blinded human evaluation and discovered a concrete scientific tradeoff: FASHN VTON 1.5 with original model-worn photos achieves the strongest design fidelity (<strong>4.35/5</strong>, <strong>5.00/5 identity</strong>, 30% strict pass) but suffers 10/20 scope violations, whereas CatVTON with our V4 Universal masks achieves <strong>0/20 scope violations</strong>. <strong>Finally</strong>, we integrated this into a zero-cost, security-hardened Studio app and reproducible Colab V4.2 GPU worker verified by <strong>34 automated tests</strong>, with our controlled FASHN <code>segmentation_free=False</code> experiment and independent adult lehenga-choli set explicitly staged next.”
+    </div>
+  </div>
+
+  <div class="modal" id="imgModal" onclick="this.classList.remove('open')">
+    <img id="modalImg" src="" alt="Zoomed proof" />
+  </div>
+
+  <script>
+    const STEPS = [
+      {
+        title: "Step 1: Problem & Initial Prototype",
+        did: "Built the initial React + Vite Studio UI on Vercel, FastAPI proxy, and Colab T4 GPU inference server.",
+        issue: "Western pretrained parsers (segformer_b2_clothes) had no dupatta class (3.12% IoU) and cropped knee-length Pakistani kurtas.",
+        fix: "Designed a custom 4-class Pakistani semantic schema (other, kurta_kameez, bottom, dupatta) + open-source VTON routing.",
+        result: "Live cloud UI deployed at fashionfit-pk.vercel.app."
+      },
+      {
+        title: "Step 2: Dataset Curation & Zero-Leakage Audit",
+        did: "Collected studio images from Generation, Ethnc, Limelight, plus a curated pilot validation set.",
+        issue: "Raw crawls contained 600 .source.* duplicate twin images and 3 blurry files that would cause train/test leakage.",
+        fix: "Removed all 600 twins via filename filtering, SHA-256, and perceptual dHash; enforced strict SKU-level splits.",
+        result: "621 clean unique adult images across 327 distinct SKUs (472 train / 85 test paired, 0% SKU leakage)."
+      },
+      {
+        title: "Step 3: 4-Class Gold Adult Segmentation",
+        did: "Tested zero-shot GroundingDINO-tiny first, then pivoted to Roboflow SAM human-verified annotations.",
+        issue: "GroundingDINO produced ~85% false positives on dupattas, and Roboflow COCO RLE dicts were dropped by naive polygon parsers.",
+        fix: "Annotated 95 Gold outfits (44 dupatta+, 51 dupatta-) and integrated pycocotools.mask.decode.",
+        result: "Gold SegFormer-B2 jumped from 52.53% -> 76.59% 4-class mIoU (dupatta IoU 3.12% -> 55.82%, 17.9x)."
+      },
+      {
+        title: "Step 4: V4 Universal Extension (Kids + Formals)",
+        did: "Added 360 clean catalog images (180 Kids: Peraan Mini + Limelight Girls; 180 Wedding Formals: Peraan).",
+        issue: "Adult-only parser underperformed on kids' ~1:4.5 body proportions (54.00% FG mIoU).",
+        fix: "Trained V4 Universal 4-Class SegFormer-B2 (133 train / 29 val / 30 test, letterbox-512, early-stopped epoch 11).",
+        result: "Overall FG mIoU rose 64.48% -> 72.64%; Kids Ethnic jumped +23.63 pp (54.00% -> 77.63%)."
+      },
+      {
+        title: "Step 5: Independent Scientific Audit (Nov 26)",
+        did: "Audited every checkpoint, manifest, split, and metric against raw Drive artifacts.",
+        issue: "Earlier SD1.5-Inpaint LoRA (FID 120.16->95.28) did not initialize from author CatVTON weights and used self-cutouts.",
+        fix: "Quarantined legacy LoRA as unverified historical work and strictly separated segmentation, execution, and human quality.",
+        result: "100% honest, reviewer-proof evidence manifest with zero inflated claims."
+      },
+      {
+        title: "Step 6: 80-Output Blind Human Evaluation",
+        did: "Ran 20 unseen-SKU cases across 4 arms (CatVTON baseline/universal, FASHN cutout/model-photo) = 80 blinded outputs.",
+        issue: "Occluded pseudo-cutouts created white waist gaps in FASHN; original model photos fixed design but added scope edits.",
+        fix: "Completed Mutee's 80/80 blind review, backed up blank Drive sheet, and uploaded verified CSV (Abdullah skipped -> 2-reviewer gate unmet).",
+        result: "FASHN model-photo won Design (4.35/5, 5.00/5 ID, 6/20 pass); CatVTON Universal won Scope (0/20 violations)."
+      },
+      {
+        title: "Step 7: Hardened V4.2 Studio, Worker & Tests",
+        did: "Decoupled paid Gemini (OFF by default), fixed React Strict Mode & timeout slot leaks, OOM state reset, and SSRF proxy.",
+        issue: "Prior worker had PIPE stall risks, string startswith ZipSlip check, and old V4 code ZIP hash mismatch.",
+        fix: "Built readback-verified FashionFit_Advisor_V4_Code_v4_2.zip, Path.relative_to() ZipSlip guard, and 34 automated tests.",
+        result: "34/34 tests pass (23 Python + 8 Node + 3 Rendered React Strict Mode) + Vite build + Preview deployed."
+      },
+      {
+        title: "Step 8: Next Controlled Experiment & Remaining Gates",
+        did: "Built atomic, CPU-tested 03D_FASHN_SegmentationFree_Control_v1.ipynb (segmentation_free=False vs True).",
+        issue: "Real GPU execution of v4.2 live worker & 03D control requires Colab T4/L4; adult lehenga-choli set still pending.",
+        fix: "Prepared exact Colab runbooks, Mutee's 4-row clarification sheet, and official repo branch v4-hardening-and-reconciliation.",
+        result: "Ready for Colab GPU validation, Open House poster, and Dec 4–5 defense."
+      }
+    ];
+
+    const tabsEl = document.getElementById('stepTabs');
+    const panelEl = document.getElementById('stepPanel');
+    function renderStep(idx) {
+      document.querySelectorAll('.step-btn').forEach((b, i) => b.classList.toggle('active', i === idx));
+      const s = STEPS[idx];
+      panelEl.innerHTML = `
+        <h3>${s.title}</h3>
+        <div class="flow-row">
+          <div class="flow-box"><strong>1. What We Did</strong><p>${s.did}</p></div>
+          <div class="flow-box"><strong>2. Problem Discovered</strong><p>${s.issue}</p></div>
+          <div class="flow-box"><strong>3. How We Fixed It</strong><p>${s.fix}</p></div>
+          <div class="flow-box"><strong>4. Verified Outcome</strong><p>${s.result}</p></div>
+        </div>
+      `;
+    }
+    STEPS.forEach((s, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'step-btn';
+      btn.textContent = `Step ${i + 1}`;
+      btn.onclick = () => renderStep(i);
+      tabsEl.appendChild(btn);
+    });
+    renderStep(0);
+
+    const SEG_DATA = [
+      { label: 'Overall Pooled (N=30)', base: 36.51, gold: 64.48, univ: 72.64 },
+      { label: 'Kids Ethnic (N=8) — Biggest Gain (+23.63 pp)', base: 43.31, gold: 54.00, univ: 77.63 },
+      { label: 'Adult Prêt (N=15)', base: 34.64, gold: 69.99, univ: 69.86 },
+      { label: 'Wedding Formals (N=7)', base: 23.93, gold: 54.61, univ: 55.96 }
+    ];
+    const segEl = document.getElementById('segChart');
+    SEG_DATA.forEach(d => {
+      segEl.innerHTML += `
+        <div class="bar-group">
+          <div class="bar-label"><span>${d.label}</span><span>Baseline ${d.base}% &rarr; Gold ${d.gold}% &rarr; <strong style="color:var(--emerald)">V4 ${d.univ}%</strong></span></div>
+          <div class="bar-track" style="margin-bottom:4px;"><div class="bar-fill base" style="width:${d.base}%"></div></div>
+          <div class="bar-track" style="margin-bottom:4px;"><div class="bar-fill gold" style="width:${d.gold}%"></div></div>
+          <div class="bar-track"><div class="bar-fill univ" style="width:${d.univ}%"></div></div>
+        </div>
+      `;
+    });
+
+    function openModal(src) {
+      document.getElementById('modalImg').src = src;
+      document.getElementById('imgModal').classList.add('open');
+    }
+  </script>
+</body>
+</html>

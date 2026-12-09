@@ -153,5 +153,5 @@ export const STUDIO_TIPS = [
   'Use a well-lit, clear full-body photo',
   'Stand in front of a plain, uncluttered background',
   'Face the camera directly with arms relaxed at your sides',
-  'Try Cross-Age mode by pairing Adult Model with Kids outfits (or Girl Child with Kurtas & Lehengas)',
+  'Try Cross-Age mode with an adult target and kids clothing, or a girl-child target and a kurta. Bridal mode requires an adult target.',
 ]
