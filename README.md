@@ -1,5 +1,11 @@
 # FashionFit-PK — Culturally-Aware Pakistani Clothing Segmentation & Virtual Try-On (Research Prototype)
 
+## Current release work: 1 December 2026
+
+The product defaults to **pretrained FASHN VTON 1.5**, which does not use our external SegFormer masks. **CatVTON + adapted SegFormer-B2** remains a separate research route. Front-view appearance transfer is the priority. Optional back/angled synthesis stays disabled without its provider and must not imply reconstruction of unseen garment details.
+
+Current report: [FYP I technical report](docs/FYP1_REPORT_2026-12-01.md). Current operational guide: [same-notebook execution and release status](docs/PRODUCT_RUNBOOK_2026-12-01.md). The updated worker supports asynchronous job receipts and authenticated run-evidence downloads. GPU execution and visual acceptance are tracked separately from software tests.
+
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-blue)](#)
 [![Institution](https://img.shields.io/badge/ITU-FoS%20Fall%202026%20FYP-0f766e)](#)
 [![Status](https://img.shields.io/badge/Release-Experimental%20Research%20Prototype-amber)](#)
@@ -23,7 +29,7 @@
 | **Overall Pooled** | **30** | **36.51%** | **64.48%** | **72.64%** (+8.16 pp) | `09_MODELS/universal_b2/best_checkpoint` (epoch 11). |
 
 ### 2. Offline VTON Human Evaluation (`blind_full20_v2`, 80 Outputs, Single Reviewer: Mutee)
-*Single-reviewer exploratory results only. Abdullah's independent review was intentionally skipped; the predeclared two-reviewer release gate remains **UNMET**.*
+*Single-reviewer exploratory results only. The current reporting policy uses Mutee as the sole evaluator at the user's request. These results do not establish inter-rater agreement. The earlier two-reviewer protocol remains historical and is not silently relabeled as completed.*
 
 | Pipeline | $N$ | Strict Pass (`all≥4, !MA, !SV`) | Major Artifacts | Scope Violations | Mean Design | Mean ID | Mean Scope |
 |---|---:|---:|---:|---:|---:|---:|---:|

@@ -34,6 +34,9 @@ export function validateCapabilitySelection({
   if (category === 'wedding_lehenga' && tryon_mode !== 'flared_lehenga') {
     return 'Wedding Lehenga requires Flared A-Line mode; silent downgrade to upper-body is disallowed.'
   }
+  if (category === 'wedding_lehenga' && person_age_group !== 'adult') {
+    return 'Wedding Lehenga currently requires an adult target. Select a kids outfit or kurta for a child target.'
+  }
   if (category === 'adult_upper' && (tryon_mode !== 'upper_body' || person_age_group !== 'adult')) {
     return 'Adult Upper-Body requires an adult target and upper_body mode.'
   }

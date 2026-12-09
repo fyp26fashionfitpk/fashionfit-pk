@@ -37,6 +37,34 @@ afterEach(() => {
 })
 
 describe('StudioPage Rendered Component Lifecycle & Request Ownership', () => {
+  it('never sends edited connection credentials or uploads to a previously verified worker', async () => {
+    globalThis.fetch=vi.fn(url=>Promise.resolve(String(url).startsWith('/brand/')
+      ? {ok:true,blob:async()=>new Blob(['img'],{type:'image/jpeg'})}
+      : {ok:true,json:async()=>({enabled:false})}))
+    const props={health:LIVE_HEALTH,colabUrlInput:'https://new.trycloudflare.com',colabTokenInput:'new-token',
+      verifiedWorkerConnection:{url:'https://demo.trycloudflare.com',token:'old-token'},
+      setColabUrlInput:()=>{},setColabTokenInput:()=>{},colabStatusMsg:'',onSaveColabUrl:()=>{},onBackHome:()=>{}}
+    render(<StudioPage {...props}/> )
+    fireEvent.click(screen.getByRole('button',{name:/Adult Model/i}))
+    await waitFor(()=>expect(screen.getByText(/Adult Photo Ready/i)).toBeTruthy())
+    fireEvent.click(screen.getByRole('button',{name:/Generate Live Virtual Try-On/i}))
+    await waitFor(()=>expect(screen.getByText(/Bearer Access Token is missing or rejected/i)).toBeTruthy())
+    expect(globalThis.fetch.mock.calls.some(([u])=>String(u).includes('/vton'))).toBe(false)
+    expect(globalThis.fetch.mock.calls.some(([,o])=>o?.headers?.Authorization==='Bearer new-token')).toBe(false)
+  })
+
+  it('does not trust configured proxy health without a verified worker connection', async () => {
+    globalThis.fetch=vi.fn(url=>Promise.resolve(String(url).startsWith('/brand/')
+      ? {ok:true,blob:async()=>new Blob(['img'],{type:'image/jpeg'})}
+      : {ok:true,json:async()=>({enabled:false})}))
+    render(<StudioPage health={{...LIVE_HEALTH,auth_required:undefined,direct:false}} colabUrlInput="https://demo.trycloudflare.com" colabTokenInput="tok-123" onBackHome={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:/Adult Model/i}))
+    await waitFor(()=>expect(screen.getByText(/Adult Photo Ready/i)).toBeTruthy())
+    fireEvent.click(screen.getByRole('button',{name:/Generate Live Virtual Try-On/i}))
+    await waitFor(()=>expect(screen.getByText(/Bearer Access Token is missing or rejected/i)).toBeTruthy())
+    expect(globalThis.fetch.mock.calls.some(([u])=>String(u).includes('/vton'))).toBe(false)
+  })
+
   it('survives React.StrictMode setup -> cleanup -> setup and completes live submission + download', async () => {
     const vtonDeferred = createDeferred()
     const fetchMock = vi.fn((url) => {
@@ -57,6 +85,7 @@ describe('StudioPage Rendered Component Lifecycle & Request Ownership', () => {
       <React.StrictMode>
         <StudioPage
           health={LIVE_HEALTH}
+          verifiedWorkerConnection={{url: "https://demo.trycloudflare.com", token: "tok-123"}}
           colabUrlInput="https://demo.trycloudflare.com"
           setColabUrlInput={() => {}}
           colabTokenInput="tok-123"
@@ -72,6 +101,7 @@ describe('StudioPage Rendered Component Lifecycle & Request Ownership', () => {
     await waitFor(() => expect(screen.getByText(/Adult Photo Ready/i)).toBeTruthy())
 
     const genBtn = screen.getByRole('button', { name: /Generate Live Virtual Try-On/i })
+    fireEvent.click(screen.getByRole('button', { name: /CatVTON \+ V4 Mask/i }))
     // Double-click synchronously before rerender -> only 1 /vton call
     fireEvent.click(genBtn)
     fireEvent.click(genBtn)
@@ -123,6 +153,7 @@ describe('StudioPage Rendered Component Lifecycle & Request Ownership', () => {
     render(
       <StudioPage
         health={LIVE_HEALTH}
+          verifiedWorkerConnection={{url: "https://demo.trycloudflare.com", token: "tok-123"}}
         colabUrlInput="https://demo.trycloudflare.com"
         setColabUrlInput={() => {}}
         colabTokenInput="tok-123"
@@ -136,6 +167,7 @@ describe('StudioPage Rendered Component Lifecycle & Request Ownership', () => {
     fireEvent.click(screen.getByRole('button', { name: /Adult Model/i }))
     await waitFor(() => expect(screen.getByText(/Adult Photo Ready/i)).toBeTruthy())
 
+    fireEvent.click(screen.getByRole('button', { name: /CatVTON \+ V4 Mask/i }))
     fireEvent.click(screen.getByRole('button', { name: /Generate Live Virtual Try-On/i }))
     await waitFor(() => expect(screen.getByText(/Uploading|Running Neural Inference/i)).toBeTruthy())
 
@@ -166,6 +198,7 @@ describe('StudioPage Rendered Component Lifecycle & Request Ownership', () => {
       <StudioPage
         initialTab="segment"
         health={LIVE_HEALTH}
+          verifiedWorkerConnection={{url: "https://demo.trycloudflare.com", token: "tok-123"}}
         colabUrlInput="https://demo.trycloudflare.com"
         setColabUrlInput={() => {}}
         colabTokenInput="tok-123"

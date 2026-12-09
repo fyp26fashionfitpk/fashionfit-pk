@@ -1,3 +1,4 @@
+import { runGpuJob } from '../lib/gpuJobClient.js'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   ArrowLeft,
@@ -54,6 +55,8 @@ export default function StudioPage({
   initialKurtaId = null,
   onBackHome,
   health,
+  verifiedWorkerConnection = null,
+  connectionRevision = 0,
   colabUrlInput,
   setColabUrlInput,
   colabTokenInput = '',
@@ -90,7 +93,7 @@ export default function StudioPage({
   const [garmentLoading, setGarmentLoading] = useState(false)
 
   // Try-On, Routing & Lifecycle state (100% owned by synchronous orchestrator)
-  const [selectedModel, setSelectedModel] = useState('catvton')
+  const [selectedModel, setSelectedModel] = useState('fashn_vton_1_5')
   const [demoPose, setDemoPose] = useState('front')
   const [reqState, setReqState] = useState(createInitialRequestState)
   const [showOriginalToggle, setShowOriginalToggle] = useState(false)
@@ -166,20 +169,21 @@ export default function StudioPage({
 
   // No deadlock: worker can be cold (files_verified=true, model_loaded=false) and lazy-load on first run
   const isGpuReachable = health?.mode === 'colab_gpu_live' && Boolean(health?.gpu_accessible)
-  const isGpuAuthenticated = !health?.auth_required || Boolean(health?.authenticated)
-  const isGpuAccepting = isGpuReachable && Boolean(health?.files_verified) && Boolean(health?.queue_accepting)
+  const connectionMatchesInputs = Boolean(verifiedWorkerConnection &&
+    verifiedWorkerConnection.url === (colabUrlInput || '').trim().replace(/\/+$/, '') &&
+    verifiedWorkerConnection.token === (colabTokenInput || '').trim())
+  const isGpuAuthenticated = connectionMatchesInputs && (!health?.auth_required || Boolean(health?.authenticated))
+  const isGpuAccepting = isGpuReachable && Boolean(health?.files_verified) && Boolean(health?.job_api || health?.queue_accepting)
   const isGpuConnected = isGpuAccepting && isGpuAuthenticated
   const geminiEnabled = Boolean(geminiStatus?.enabled)
 
   const directEndpoint = (path) => {
-    if (health?.direct && health?.colab_gpu_url) {
-      return `${health.colab_gpu_url}${path}`
-    }
-    return `/api${path}`
+    if (!health?.direct || !verifiedWorkerConnection) throw new Error('Connect and verify the GPU worker first.')
+    return `${verifiedWorkerConnection.url}${path}`
   }
 
   const buildAuthHeaders = () => {
-    const t = (colabTokenInput || '').trim()
+    const t = verifiedWorkerConnection?.token || ''
     return t ? { Authorization: `Bearer ${t}` } : {}
   }
 
@@ -189,6 +193,11 @@ export default function StudioPage({
     setShowOriginalToggle(false)
     setLocalError('')
   }
+
+  useEffect(() => {
+    orchestratorRef.current?.invalidate()
+    invalidateSegResult()
+  }, [connectionRevision])
 
   // Derive explicit category & try-on mode (no silent downgrades)
   const activeGarmentItem = ALL_WARDROBE_ITEMS.find((item) => item.id === selectedKurtaId)
@@ -216,7 +225,7 @@ export default function StudioPage({
     routingCategory === 'wedding_lehenga'
       ? {
           title: 'Wedding Lehenga • Experimental',
-          desc: 'Full-body photo required. Flared A-line mask heuristic; unseen backs/components cannot be reproduced.',
+          desc: 'Adult full-body photo required. Check the skirt, blouse and embroidery in the generated preview.',
           tone: 'bg-rose-50 text-[#9B1D4A] border-rose-200',
         }
       : routingCategory === 'cross_age'
@@ -225,18 +234,18 @@ export default function StudioPage({
               personAgeGroup === 'child'
                 ? 'Cross-Age (Adult → Girl Child) • Experimental'
                 : 'Cross-Age (Kids → Adult) • Experimental',
-            desc: 'Visual appearance transfer preserving target age & proportions; not physical tailoring/sizing.',
+            desc: 'Appearance preview across age groups. Check body proportions and garment shape; this does not estimate size.',
             tone: 'bg-amber-50 text-amber-800 border-amber-200',
           }
         : routingCategory === 'girl_child'
           ? {
               title: 'Girl-Child Ethnic • Experimental',
-              desc: 'Evaluated separately with V4 Universal 4-Class parser (77.63% kids FG mIoU pilot).',
+              desc: 'Full-outfit preview for girls. Inspect clothing shape, identity and unrelated changes.',
               tone: 'bg-emerald-50 text-[#0F5C4D] border-emerald-200',
             }
           : {
               title: 'Adult Pakistani Kurta • Experimental',
-              desc: 'Upper-body transfer preserving lower clothing and draped dupatta (visual preview only).',
+              desc: 'Upper-body appearance preview. Check the result for changes to trousers, dupatta and accessories.',
               tone: 'bg-slate-50 text-slate-700 border-slate-200',
             }
 
@@ -429,7 +438,7 @@ export default function StudioPage({
 
     await orchestratorRef.current.submit({
       snapshot,
-      executor: async ({ signal, markProcessing }) => {
+      executor: async ({ signal, markProcessing, runId }) => {
         let personToSend = personFile || (await urlToFile(personPreview, 'person.jpg'))
         let garmentToSend = garmentFile || (await urlToFile(garmentPreview, 'garment.jpg'))
 
@@ -453,17 +462,10 @@ export default function StudioPage({
         fd.append('seed', String(snapshot.seed))
 
         markProcessing()
-        const res = await fetch(directEndpoint('/vton'), {
-          method: 'POST',
-          headers: buildAuthHeaders(),
-          body: fd,
-          signal,
+        const data = await runGpuJob({
+          submitUrl: directEndpoint('/jobs/vton'), headers: buildAuthHeaders(), body: fd, signal,
+          onStatus: ({ message }) => setReqState(prev => prev.activeRunId === runId ? { ...prev, jobMessage: message } : prev),
         })
-        const data = await res.json()
-        if (!res.ok) {
-          const detail = typeof data.detail === 'object' ? data.detail?.message : data.detail
-          throw new Error(detail || `GPU inference failed (HTTP ${res.status}).`)
-        }
         return data
       },
     })
@@ -523,6 +525,21 @@ export default function StudioPage({
     a.remove()
   }
 
+  const handleDownloadEvidence = async () => {
+    const path = vtonResult?.evidence_download_path
+    if (!/^\/evidence\/[a-f0-9]{32}$/.test(path || '')) return
+    try {
+      const response = await fetch(directEndpoint(path), { headers: buildAuthHeaders() })
+      if (!response.ok) throw new Error('Evidence download failed. Keep the same Colab worker connected.')
+      const url = URL.createObjectURL(await response.blob())
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `FashionFit_${vtonResult.evidence_id}_evidence.zip`
+      document.body.appendChild(anchor); anchor.click(); anchor.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) { setError(error.message) }
+  }
+
   const runSegment = async () => {
     if (segLoading) return
     if (!segFile) {
@@ -544,17 +561,7 @@ export default function StudioPage({
       const fd = new FormData()
       fd.append('image', segFile)
       fd.append('seg_variant', segVariant)
-      const res = await fetch(directEndpoint('/segment'), {
-        method: 'POST',
-        headers: buildAuthHeaders(),
-        body: fd,
-        signal: controller.signal,
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        const detail = typeof data.detail === 'object' ? data.detail?.message : data.detail
-        throw new Error(detail || 'Extraction failed.')
-      }
+      const data = await runGpuJob({submitUrl: directEndpoint('/jobs/segment'), headers: buildAuthHeaders(), body: fd, signal: controller.signal})
       if (!mountedRef.current || segRunIdRef.current !== segRunId) return
       setSegResult(data)
     } catch (err) {
@@ -633,7 +640,7 @@ export default function StudioPage({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                 <span>
                   <strong className="text-slate-800">V4 GPU Worker (Interactive Colab / Authenticated GPU): </strong>
-                  {colabStatusMsg || 'Paste the HTTPS URL and Bearer token from 06_Live_GPU_Server.ipynb.'}
+                  {colabStatusMsg || 'Paste the HTTPS URL and Bearer token from FashionFit_PK_Live_Connector_v4_5_2026-12-01.ipynb.'}
                 </span>
                 <span className="text-[11px] text-slate-500">
                   Gemini optional provider: <strong>{geminiEnabled ? 'Enabled' : 'Disabled (Core is $0 open pipeline)'}</strong>
@@ -808,7 +815,7 @@ export default function StudioPage({
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     <span>
                       Studio Girl Child preset is synthetic. Uploaded photos are sent directly to your connected GPU worker
-                      and stripped of EXIF metadata; this frontend does not persist user images.
+                      and stripped of EXIF metadata. The worker saves run inputs and outputs in the project owner's Drive for evidence.
                     </span>
                   </p>
                 )}
@@ -915,8 +922,8 @@ export default function StudioPage({
                 {/* Explicit Model & Pipeline Selector */}
                 <div className="grid grid-cols-2 gap-2">
                   {[
-                    { id: 'catvton', label: 'CatVTON + V4 Mask', sub: 'Mask-guided (~63s T4)' },
-                    { id: 'fashn_vton_1_5', label: 'FASHN VTON 1.5', sub: 'Mask-free (model/flat-lay)' },
+                    { id: 'fashn_vton_1_5', label: 'FASHN VTON 1.5', sub: 'Default preview · model or flat-lay' },
+                    { id: 'catvton', label: 'CatVTON + V4 Mask', sub: 'Research comparison · mask-guided' },
                   ].map((m) => (
                     <button
                       key={m.id}
@@ -980,6 +987,12 @@ export default function StudioPage({
                       ? 'Running Neural Inference...'
                       : 'Generate Live Virtual Try-On'}
                 </button>
+                {loading && reqState.jobMessage && (
+                  <p role="status" aria-live="polite" className="text-xs text-slate-600">{reqState.jobMessage}</p>
+                )}
+                <p className="text-[11px] text-slate-500">
+                  The connected worker retains run inputs and outputs in the project owner's private Drive for reproducibility.
+                </p>
               </div>
 
               {/* Honest Research & Input Tips Card */}
@@ -1064,6 +1077,8 @@ export default function StudioPage({
                       {vtonResult.seconds ? ` • ${vtonResult.seconds}s` : ''}
                     </span>
                     <div className="absolute bottom-4 right-4 flex items-center gap-2">
+                      {vtonResult.evidence_download_path && <button onClick={handleDownloadEvidence} className="px-3 py-2 rounded-full bg-white text-xs font-bold border border-slate-200 cursor-pointer">Download Run Evidence</button>}
+
                       <button
                         onClick={handleDownloadResult}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#0F5C4D] text-white text-xs font-bold shadow-sm hover:bg-[#0b473b] cursor-pointer"

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
+import { probeGpuWorker } from './lib/gpuConnectionClient.js'
 import {
   Sparkles,
   ChevronDown,
@@ -14,19 +15,19 @@ import { STUDIO_POSES, WARDROBE_CATEGORIES } from './data/verifiedData.js'
 const FAQS = [
   {
     q: 'What types of Pakistani outfits work best?',
-    a: 'FashionFit-PK is designed specifically for Pakistani women’s stitched kurtas, straight kameez, printed lawn, embroidered festive wear, and kurta-dupatta combinations—preserving full knee-length hems and neckline embroidery.',
+    a: 'The prototype evaluates Pakistani kurtas, children’s ethnic outfits, cross-age appearance transfer and bridal outfits. Results vary with the garment, reference photograph and pose; inspect embroidery, hems and sleeves before relying on a preview.',
   },
   {
     q: 'Can I test it without uploading my own photo?',
-    a: 'Yes. Inside our Studio you can preview our curated Pakistani kurtas on a built-in studio model or explore our 3-Pose Runway Demo with zero personal uploads.',
+    a: 'Yes. Choose a built-in demo model and garment, or browse the saved static showcase. A connected Colab GPU is required for a newly generated try-on.',
   },
   {
     q: 'What if my photo or garment image isn’t studio-perfect?',
-    a: 'Our built-in AI Studio Precision engine automatically cleans backgrounds, balances lighting on uploaded portraits, and reconstructs minimal or hanging garment photos into crisp studio flat-lays before try-on.',
+    a: 'Use a clear person photograph and a garment image with visible neckline, sleeves and hem. FASHN accepts model-worn photographs; CatVTON uses a product-style reference. Optional image preparation is disabled by default and hidden fabric is not recovered.',
   },
   {
     q: 'What angles are included in the Studio?',
-    a: 'Every try-on supports three dedicated poses: Front Portrait, Angled Runway (3/4 editorial drape), and Back Silhouette.',
+    a: 'Core try-on produces a front-view preview in the supplied pose. The angled and back images in the saved showcase are static examples, not predictions of unseen garment details.',
   },
 ]
 
@@ -52,6 +53,11 @@ export default function App() {
   const [colabUrlInput, setColabUrlInput] = useState('')
   const [colabTokenInput, setColabTokenInput] = useState('')
   const [colabStatusMsg, setColabStatusMsg] = useState('')
+  const probeSequence = useRef(0)
+  const probeController = useRef(null)
+  const activeConnection = useRef(null)
+  const [verifiedWorkerConnection, setVerifiedWorkerConnection] = useState(null)
+  const [connectionRevision, setConnectionRevision] = useState(0)
 
   useEffect(() => {
     const onPopState = () => {
@@ -80,6 +86,17 @@ export default function App() {
   const checkDirectColabHealth = async (rawUrl, rawToken = colabTokenInput) => {
     const cleaned = (rawUrl || '').trim().replace(/\/+$/, '')
     const token = (rawToken || '').trim()
+    const owner = ++probeSequence.current
+    probeController.current?.abort()
+    const controller = new AbortController()
+    probeController.current = controller
+    const previous = activeConnection.current
+    if (!previous || previous.url !== cleaned || previous.token !== token) {
+      setConnectionRevision(value => value + 1)
+      setVerifiedWorkerConnection(null)
+      setHealth({ mode: 'connecting', colab_gpu_url: cleaned || null, direct: true, authenticated: false, gpu_accessible: false, queue_accepting: false })
+    }
+    activeConnection.current = cleaned ? { url: cleaned, token } : null
     if (!cleaned) {
       localStorage.removeItem(STORAGE_KEY)
       setHealth({
@@ -93,31 +110,15 @@ export default function App() {
         colab_gpu_url: null,
       })
       setColabStatusMsg('')
+      probeController.current = null
       return false
     }
+    let connectionError = ''
     try {
-      const res = await fetch(`${cleaned}/health`)
-      if (res.ok) {
-        const data = await res.json()
-        let authenticated = !data.auth_required
-        let authError = ''
-        if (data.auth_required) {
-          if (!token) {
-            authenticated = false
-            authError = 'Bearer token required.'
-          } else {
-            try {
-              const authRes = await fetch(`${cleaned}/auth/verify`, {
-                headers: { Authorization: `Bearer ${token}` },
-              })
-              authenticated = authRes.ok
-              if (!authRes.ok) authError = `Token rejected (HTTP ${authRes.status}).`
-            } catch {
-              authenticated = false
-              authError = 'Could not verify Bearer token.'
-            }
-          }
-        }
+      const { data, authenticated, authError } = await probeGpuWorker(cleaned, token, { signal: controller.signal })
+      if (owner !== probeSequence.current || controller.signal.aborted) return null
+      {
+        setVerifiedWorkerConnection(authenticated ? { url: cleaned, token } : null)
         localStorage.setItem(STORAGE_KEY, cleaned)
         setHealth({
           mode: 'colab_gpu_live',
@@ -128,6 +129,7 @@ export default function App() {
           model_loaded: Boolean(data.model_loaded),
           model_states: data.model_states || {},
           queue_accepting: Boolean(data.queue_accepting),
+          job_api: Boolean(data.job_api),
           queue_depth: Number(data.queue_depth || 0),
           auth_required: Boolean(data.auth_required),
           authenticated,
@@ -144,8 +146,11 @@ export default function App() {
         )
         return true
       }
-    } catch {
-      // fall through
+    } catch (error) {
+      if (owner !== probeSequence.current || controller.signal.aborted) return null
+      connectionError = error?.name === 'AbortError' ? 'Connection timed out.' : (error?.message || 'Could not reach the GPU worker.')
+    } finally {
+      if (owner === probeSequence.current) probeController.current = null
     }
     setHealth({
       mode: 'gpu_worker_unreachable',
@@ -155,59 +160,71 @@ export default function App() {
       model_loaded: false,
       authenticated: false,
       queue_accepting: false,
-      colab_gpu_url: null,
+      colab_gpu_url: cleaned,
+      direct: true,
     })
-    setColabStatusMsg('Saved GPU worker URL is unreachable. Start your Colab V4 session or enter a new URL.')
+    setVerifiedWorkerConnection(null)
+    setColabStatusMsg(`Worker connection failed: ${connectionError} Start your Colab session or enter its current base URL.`)
     return false
   }
 
   useEffect(() => {
+    let alive = true
     const init = async () => {
       const saved = localStorage.getItem(STORAGE_KEY)
       if (saved) {
         setColabUrlInput(saved)
-        const ok = await checkDirectColabHealth(saved)
-        if (ok) return
+        await checkDirectColabHealth(saved)
+        return
       }
+      const owner = probeSequence.current
       try {
         const hRes = await fetch('/api/health')
         if (hRes.ok) {
           const h = await hRes.json()
-          setHealth(h)
-          if (h.colab_gpu_url) setColabUrlInput(h.colab_gpu_url)
+          if (!alive || owner !== probeSequence.current) return
+          if (h.colab_gpu_url) {
+            setColabUrlInput(h.colab_gpu_url)
+            await checkDirectColabHealth(h.colab_gpu_url, '')
+          }
         }
       } catch {
         // Standalone mode on Vercel
       }
     }
     init()
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    const refresh = () => {
+      const current = activeConnection.current
+      if (current && !probeController.current) checkDirectColabHealth(current.url, current.token)
+    }
+    const timer = setInterval(refresh, 15000)
+    return () => {
+      clearInterval(timer)
+      ++probeSequence.current
+      probeController.current?.abort()
+    }
   }, [])
 
   const handleSaveColabUrl = async () => {
     const cleaned = colabUrlInput.trim().replace(/\/+$/, '')
     if (!cleaned) {
+      activeConnection.current = null
+      setVerifiedWorkerConnection(null)
+      setConnectionRevision(value => value + 1)
+      ++probeSequence.current
+      probeController.current?.abort()
+      probeController.current = null
       localStorage.removeItem(STORAGE_KEY)
       setHealth({ mode: 'standby', colab_gpu_url: null })
       setColabStatusMsg('Disconnected.')
       return
     }
     setColabStatusMsg('Connecting...')
-    const directOk = await checkDirectColabHealth(cleaned)
-    if (!directOk) {
-      try {
-        const res = await fetch('/api/config/colab', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ colab_gpu_url: cleaned }),
-        })
-        if (res.ok) {
-          setHealth({ mode: 'colab_gpu_live', colab_gpu_url: cleaned, direct: false })
-          setColabStatusMsg('Connected.')
-        }
-      } catch {
-        // Error already set
-      }
-    }
+    await checkDirectColabHealth(cleaned)
   }
 
   if (route === 'studio') {
@@ -217,6 +234,8 @@ export default function App() {
         initialKurtaId={studioInitKurta}
         onBackHome={navigateHome}
         health={health}
+        verifiedWorkerConnection={verifiedWorkerConnection}
+        connectionRevision={connectionRevision}
         colabUrlInput={colabUrlInput}
         setColabUrlInput={setColabUrlInput}
         colabTokenInput={colabTokenInput}
@@ -274,7 +293,7 @@ export default function App() {
             </h1>
 
             <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-lg">
-              Upload your photo or pick a studio model, choose any Pakistani kurta, and preview the embroidery, full-length drape, and fit across three runway poses in seconds.
+              Upload a photo or choose a demo model, select a Pakistani outfit, and generate a visual appearance preview with a connected GPU. Compare the result with the original garment.
             </p>
 
             <div className="flex flex-wrap items-center gap-3.5 pt-1">
@@ -289,7 +308,7 @@ export default function App() {
                 onClick={() => navigateToStudio('demo')}
                 className="flex items-center gap-2 px-6 py-3.5 rounded-full bg-white border border-slate-300 text-slate-800 font-semibold text-sm hover:bg-slate-50 transition cursor-pointer"
               >
-                Explore 3-Pose Demo
+                Explore Saved Showcase
               </button>
             </div>
 
@@ -466,7 +485,7 @@ export default function App() {
               {
                 icon: Camera,
                 title: 'AI Studio Precision',
-                desc: 'Automatically refines messy backgrounds and reconstructs minimal or hanging garments into clean studio inputs for crisp embroidery transfer.',
+                desc: 'Compare garment references and visible-fabric cutouts. Clear inputs help reveal where the models preserve or alter garment details.',
                 color: 'bg-[#9B1D4A]',
               },
               {
@@ -495,7 +514,7 @@ export default function App() {
             Step Inside the Virtual Dressing Room
           </h2>
           <p className="text-sm sm:text-base text-white/85 max-w-xl mx-auto">
-            Select a curated Pakistani kurta or upload your own design and preview all three studio poses in seconds.
+            Select a curated outfit or upload your own reference, connect the GPU worker and inspect the generated front-view preview.
           </p>
           <div className="pt-2">
             <button

@@ -29,7 +29,7 @@ jobs:
         with:
           node-version: "20"
       - name: Run Node request-ownership & Gemini-disabled tests
-        run: node --test tests/test_studio_controller.mjs
+        run: node --test tests/test_studio_controller.mjs tests/test_gpu_job_client.mjs
       - name: Install frontend dependencies, run rendered React component tests, and build
         working-directory: src/frontend
         run: |
